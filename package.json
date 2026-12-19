@@ -1,0 +1,13 @@
+{
+  "name": "tienda-fitness",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Tienda online de ropa fitness para Netlify con administrador (Netlify Functions + Blobs)",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^11.1.14"
+  }
+}
