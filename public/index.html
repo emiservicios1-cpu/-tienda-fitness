@@ -43,6 +43,29 @@ header.top{position:sticky;top:0;z-index:30;background:rgba(14,15,17,.88);backdr
 .hero h1 em{font-style:normal;color:var(--accent)}
 .hero p{margin-top:16px;color:var(--muted);font-size:18px;max-width:46ch}
 
+.hidden{display:none!important}
+.brand img{height:38px;width:auto;max-width:200px;object-fit:contain}
+
+/* slider */
+.slider-wrap{padding:20px 0 0}
+.slider{position:relative;overflow:hidden;border-radius:20px;background:var(--panel);touch-action:pan-y}
+.slides{display:flex;transition:transform .7s cubic-bezier(.65,0,.25,1)}
+.slide{position:relative;flex:0 0 100%;aspect-ratio:8/3;min-height:240px;overflow:hidden}
+.slide>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.slide::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(0,0,0,.72) 0%,rgba(0,0,0,.35) 45%,rgba(0,0,0,0) 75%)}
+.slide .cap{position:absolute;z-index:2;left:clamp(20px,5vw,64px);bottom:clamp(36px,7vw,72px);max-width:min(560px,80%);display:flex;flex-direction:column;gap:12px;align-items:flex-start}
+.slide .cap h2{font-family:var(--display);font-weight:800;font-size:clamp(34px,6.5vw,76px);line-height:.95;text-transform:uppercase;text-shadow:0 2px 20px rgba(0,0,0,.35)}
+.slide .cap p{font-size:clamp(14px,2vw,19px);color:#e6e8ea;max-width:44ch}
+.slide .cap a{display:inline-block;padding:12px 24px;border-radius:99px;background:var(--accent);color:var(--accent-ink);font-weight:700;text-decoration:none;transition:.15s}
+.slide .cap a:hover{filter:brightness(1.08);transform:translateY(-1px)}
+.slider .nav{position:absolute;top:50%;transform:translateY(-50%);z-index:3;width:44px;height:44px;border-radius:50%;background:rgba(0,0,0,.5);backdrop-filter:blur(6px);font-size:28px;line-height:1;display:grid;place-items:center;border:1px solid rgba(255,255,255,.15);transition:.15s}
+.slider .nav:hover{background:rgba(0,0,0,.75)}
+.slider .prev{left:14px}.slider .next{right:14px}
+.sdots{position:absolute;z-index:3;left:0;right:0;bottom:14px;display:flex;justify-content:center;gap:8px}
+.sdots button{width:9px;height:9px;border-radius:99px;background:rgba(255,255,255,.45);transition:.25s;padding:0}
+.sdots button[aria-current="true"]{width:28px;background:var(--accent)}
+.slider.single .nav,.slider.single .sdots{display:none}
+
 /* filtros */
 .filters{position:sticky;top:64px;z-index:20;background:var(--bg);padding:14px 0;border-bottom:1px solid var(--line)}
 .filters .wrap{display:flex;flex-direction:column;gap:12px}
@@ -149,6 +172,9 @@ footer.site{border-top:1px solid var(--line);padding:28px 0;color:var(--muted);f
 .toast.show{opacity:1;transform:translate(-50%,0)}
 
 @media (max-width:760px){
+  .slide{aspect-ratio:4/3;min-height:0}
+  .slider .nav{display:none}
+  .hero{padding-top:32px}
   .sheet{grid-template-columns:1fr}
   .info{padding:4px 20px 24px}
   .grid{grid-template-columns:repeat(2,1fr);gap:18px 12px}
@@ -169,14 +195,25 @@ footer.site{border-top:1px solid var(--line);padding:28px 0;color:var(--muted);f
   </div>
 </header>
 
-<section class="hero">
+<section class="slider-wrap hidden" id="sliderWrap" aria-roledescription="carrusel" aria-label="Destacados">
+  <div class="wrap">
+    <div class="slider" id="slider">
+      <div class="slides" id="slides"></div>
+      <button class="nav prev" data-slide="-1" aria-label="Anterior">‹</button>
+      <button class="nav next" data-slide="1" aria-label="Siguiente">›</button>
+      <div class="sdots" id="sdots"></div>
+    </div>
+  </div>
+</section>
+
+<section class="hero" id="heroText">
   <div class="wrap">
     <h1 id="heroTitle">Entrená <em>sin límites</em></h1>
     <p id="slogan"></p>
   </div>
 </section>
 
-<div class="filters">
+<div class="filters" id="catalogo">
   <div class="wrap">
     <div class="chips" id="cats" role="group" aria-label="Categorías"></div>
     <div class="row">
@@ -244,12 +281,63 @@ async function load() {
   $("#footerText").textContent = `© ${new Date().getFullYear()} ${c.nombreTienda}`;
   const parts = String(c.nombreTienda).trim().split(/\s+/);
   const last = parts.length > 1 ? parts.pop() : "";
-  $("#brand").innerHTML = last ? `${esc(parts.join(" "))} <b>${esc(last)}</b>` : esc(c.nombreTienda);
+  const textBrand = last ? `${esc(parts.join(" "))} <b>${esc(last)}</b>` : esc(c.nombreTienda);
+  if (c.logo) {
+    $("#brand").innerHTML = `<img src="${esc(c.logo)}" alt="${esc(c.nombreTienda)}" referrerpolicy="no-referrer">`;
+    $("#brand img").onerror = () => { $("#brand").innerHTML = textBrand; };
+  } else $("#brand").innerHTML = textBrand;
+  initSlider(c.slides || []);
   // limpiar del carrito lo que ya no existe
   state.cart = state.cart.filter((l) => state.productos.some((p) => p.id === l.id && !p.agotado));
   saveCart();
   buildFilters(); renderGrid(); renderCart();
 }
+
+/* ───── slider de portada ───── */
+const sl = { i: 0, n: 0, t: null };
+function initSlider(slides) {
+  const wrap = $("#sliderWrap");
+  clearInterval(sl.t);
+  sl.n = slides.length; sl.i = 0;
+  wrap.classList.toggle("hidden", !sl.n);
+  $("#heroText").classList.toggle("hidden", !!sl.n);
+  if (!sl.n) return;
+  $("#slider").classList.toggle("single", sl.n === 1);
+  $("#slides").innerHTML = slides.map((s, k) => {
+    const ext = /^https?:/.test(s.enlace || "");
+    const btn = s.boton ? `<a href="${esc(s.enlace || "#catalogo")}" ${ext ? 'target="_blank" rel="noopener"' : ""}>${esc(s.boton)}</a>` : "";
+    return `<div class="slide" role="group" aria-roledescription="slide" aria-label="${k + 1} de ${sl.n}">
+      <img src="${esc(s.imagen)}" alt="${esc(s.titulo)}" ${k ? 'loading="lazy"' : ""} referrerpolicy="no-referrer" onerror="this.style.display='none'">
+      ${s.titulo || s.subtitulo || btn ? `<div class="cap">${s.titulo ? `<h2>${esc(s.titulo)}</h2>` : ""}${s.subtitulo ? `<p>${esc(s.subtitulo)}</p>` : ""}${btn}</div>` : ""}
+    </div>`;
+  }).join("");
+  $("#sdots").innerHTML = slides.map((_, k) => `<button data-goto="${k}" aria-label="Ir al slide ${k + 1}"></button>`).join("");
+  goSlide(0); startSlider();
+}
+function goSlide(k) {
+  if (!sl.n) return;
+  sl.i = (k + sl.n) % sl.n;
+  $("#slides").style.transform = `translateX(-${sl.i * 100}%)`;
+  document.querySelectorAll("#sdots button").forEach((d, j) => d.setAttribute("aria-current", j === sl.i));
+}
+function startSlider() {
+  clearInterval(sl.t);
+  if (sl.n > 1 && !matchMedia("(prefers-reduced-motion: reduce)").matches) sl.t = setInterval(() => goSlide(sl.i + 1), 5500);
+}
+(() => {
+  const s = $("#slider"); let x0 = null;
+  s.addEventListener("mouseenter", () => clearInterval(sl.t));
+  s.addEventListener("mouseleave", startSlider);
+  s.addEventListener("touchstart", (e) => { x0 = e.touches[0].clientX; clearInterval(sl.t); }, { passive: true });
+  s.addEventListener("touchend", (e) => {
+    if (x0 !== null) { const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 40) goSlide(sl.i + (dx < 0 ? 1 : -1)); }
+    x0 = null; startSlider();
+  });
+  s.addEventListener("click", (e) => {
+    const n = e.target.closest("[data-slide]"); if (n) { goSlide(sl.i + +n.dataset.slide); startSlider(); return; }
+    const d = e.target.closest("[data-goto]"); if (d) { goSlide(+d.dataset.goto); startSlider(); }
+  });
+})();
 
 function buildFilters() {
   const cats = ["Todas", ...new Set(state.productos.map((p) => p.categoria))];

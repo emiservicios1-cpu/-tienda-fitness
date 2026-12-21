@@ -177,7 +177,50 @@ const DEFAULT_CONFIG = {
   banner: "Envíos a todo el país · Cambios sin costo en 30 días",
   whatsapp: "",
   linkMercadoPago: "",
+  logo: "",
+  slides: [],
 };
+
+/** Imagen obligatoria-si-viene: devuelve link directo o avisa del error. */
+function imgOrBad(raw, que) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  const out = normImg(s);
+  if (!out) bad(`${que}: el link no es válido. Usá el link directo de la imagen (https://i.imgur.com/xxxx.jpg), no el de un álbum.`);
+  return out;
+}
+
+/** Enlace del botón de un slide: vacío, ancla interna (#catalogo) o https. */
+function normLink(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  if (/^#[A-Za-z0-9_-]{1,40}$/.test(s)) return s;
+  let u;
+  try {
+    u = new URL(s);
+  } catch {
+    bad("El enlace del botón debe ser una URL https:// completa o #catalogo");
+  }
+  if (u.protocol !== "https:") bad("El enlace del botón debe empezar con https://");
+  return u.toString().slice(0, 500);
+}
+
+function cleanSlides(v) {
+  const arr = Array.isArray(v) ? v.slice(0, 8) : [];
+  const out = [];
+  arr.forEach((s, i) => {
+    const imagen = imgOrBad(s?.imagen, `Slide ${i + 1}`);
+    if (!imagen) return; // un slide sin imagen se descarta
+    out.push({
+      imagen,
+      titulo: String(s.titulo || "").trim().slice(0, 80),
+      subtitulo: String(s.subtitulo || "").trim().slice(0, 160),
+      boton: String(s.boton || "").trim().slice(0, 30),
+      enlace: normLink(s.enlace),
+    });
+  });
+  return out;
+}
 
 async function getProductos(s) {
   let p = await s.get("productos", { type: "json" });
@@ -233,6 +276,8 @@ export default async (req) => {
           nombreTienda: cfg.nombreTienda,
           eslogan: cfg.eslogan,
           banner: cfg.banner,
+          logo: cfg.logo || "",
+          slides: Array.isArray(cfg.slides) ? cfg.slides : [],
           tieneWhatsapp: !!waBase(cfg.whatsapp),
           tieneMP: !!cfg.linkMercadoPago || visibles.some((p) => p.linkMP),
         },
@@ -359,6 +404,8 @@ export default async (req) => {
           banner: String(b.banner || "").trim().slice(0, 160),
           whatsapp: wa.slice(0, 200),
           linkMercadoPago: normMP(b.linkMercadoPago),
+          logo: imgOrBad(b.logo, "Logo"),
+          slides: cleanSlides(b.slides),
         };
         await s.setJSON("config", cfg);
         return json({ config: cfg });

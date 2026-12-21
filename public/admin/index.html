@@ -74,6 +74,17 @@ main{max-width:1200px;margin:auto;padding:24px 20px 80px}
 .card h3{font-size:24px}
 .card .sub{color:var(--muted);font-size:14px;margin-top:-8px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.logo-row{display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap}
+.logo-prev{height:64px;min-width:120px;padding:8px 14px;background:#0e0f11;border:1px dashed var(--line);border-radius:10px;display:grid;place-items:center}
+.logo-prev img{max-height:44px;max-width:180px;object-fit:contain}
+.logo-prev:empty::after{content:"Vista previa";color:var(--muted);font-size:12px}
+.slide-ed{display:grid;grid-template-columns:150px 1fr;gap:14px;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);margin-bottom:12px}
+.slide-ed .pv{aspect-ratio:8/3;border-radius:8px;overflow:hidden;background:var(--panel2);display:grid;place-items:center;color:var(--muted);font-size:12px}
+.slide-ed .pv img{width:100%;height:100%;object-fit:cover}
+.slide-ed .fs{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.slide-ed .full{grid-column:1/-1}
+.slide-ed .top{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.slide-ed .top b{font-family:var(--display);font-size:20px;text-transform:uppercase}
 .pay{border-left:3px solid var(--accent);padding-left:14px}
 .pay.mp{border-color:#009ee3}
 .pay.wa{border-color:#25d366}
@@ -104,6 +115,8 @@ main{max-width:1200px;margin:auto;padding:24px 20px 80px}
 
 @media (max-width:640px){
   .grid2{grid-template-columns:1fr}
+  .slide-ed{grid-template-columns:1fr}
+  .slide-ed .fs{grid-template-columns:1fr}
   .item{grid-template-columns:56px 1fr}
   .item img{width:56px;height:70px}
   .item .acts{grid-column:1/-1;justify-content:flex-start}
@@ -176,6 +189,25 @@ main{max-width:1200px;margin:auto;padding:24px 20px 80px}
             <input class="field" id="cMp" placeholder="https://mpago.la/xxxxxx">
             <p class="hint">Se usa para pedidos con varios productos o cantidades. En cada producto podés cargar un link propio, que se usa cuando el cliente compra solo ese producto (1 unidad). Vacío = botón oculto (salvo que algún producto tenga link propio).</p>
           </div>
+        </div>
+        <div class="card">
+          <h3>Logo</h3>
+          <p class="sub">Reemplaza el nombre en el encabezado. Si lo dejás vacío se muestra el nombre de la tienda.</p>
+          <div class="logo-row">
+            <div style="flex:1;min-width:220px">
+              <label class="l" for="cLogo">Link de la imagen del logo</label>
+              <input class="field" id="cLogo" placeholder="https://i.imgur.com/abc123.png">
+              <p class="hint">Mejor si es PNG con fondo transparente y en blanco o color claro, porque el encabezado es oscuro.</p>
+            </div>
+            <div class="logo-prev" id="logoPrev"></div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Portada (slider)</h3>
+          <p class="sub">Hasta 8 slides. Cada uno lleva una foto (link de Imgur) y, si querés, título, subtítulo y un botón. Sin slides se muestra la portada de texto.</p>
+          <div id="slidesEd"></div>
+          <div><button type="button" class="btn" id="addSlide">+ Agregar slide</button></div>
+          <p class="hint">Tamaño recomendado de las fotos: horizontales, de 1600 × 600 px o similar. En el celular se recortan los bordes.</p>
         </div>
         <div class="card">
           <h3>Datos de la tienda</h3>
@@ -444,13 +476,61 @@ function fillConfig() {
   const c = data.config;
   $("#cWa").value = c.whatsapp || ""; $("#cMp").value = c.linkMercadoPago || "";
   $("#cName").value = c.nombreTienda || ""; $("#cSlogan").value = c.eslogan || ""; $("#cBanner").value = c.banner || "";
+  $("#cLogo").value = c.logo || ""; logoPreview();
+  slidesDraft = JSON.parse(JSON.stringify(c.slides || [])); renderSlides();
   $("#pwEnv").classList.toggle("hidden", !data.passwordEnEntorno);
   $("#pwFields").classList.toggle("hidden", !!data.passwordEnEntorno); $("#pwBtn").classList.toggle("hidden", !!data.passwordEnEntorno);
 }
+/* logo */
+function logoPreview() {
+  const u = directImg($("#cLogo").value.trim());
+  $("#logoPrev").innerHTML = u ? `<img src="${esc(u)}" alt="Logo" referrerpolicy="no-referrer" onerror="this.replaceWith(document.createTextNode('No se pudo cargar'))">` : "";
+}
+$("#cLogo").addEventListener("input", logoPreview);
+
+/* slider */
+let slidesDraft = [];
+const FIELDS = [["titulo", "Título", 80], ["subtitulo", "Subtítulo", 160], ["boton", "Texto del botón (opcional)", 30], ["enlace", "Enlace del botón (opcional)", 500]];
+function renderSlides() {
+  $("#slidesEd").innerHTML = slidesDraft.length ? slidesDraft.map((s, i) => `
+    <div class="slide-ed">
+      <div class="top"><b>Slide ${i + 1}</b>
+        <div class="tools">
+          <button type="button" class="btn sm" data-sl-up="${i}" ${i === 0 ? "disabled" : ""} aria-label="Subir">↑</button>
+          <button type="button" class="btn sm" data-sl-down="${i}" ${i === slidesDraft.length - 1 ? "disabled" : ""} aria-label="Bajar">↓</button>
+          <button type="button" class="btn sm danger" data-sl-del="${i}">Quitar</button>
+        </div></div>
+      <div class="pv">${s.imagen ? imgTag(directImg(s.imagen)) : "Sin imagen"}</div>
+      <div class="fs">
+        <div class="full"><label class="l">Link de la imagen (Imgur)</label><input class="field" data-sl="${i}" data-f="imagen" value="${esc(s.imagen || "")}" placeholder="https://i.imgur.com/abc123.jpg"></div>
+        ${FIELDS.map(([f, label, max]) => `<div class="${f === "enlace" || f === "subtitulo" ? "full" : ""}"><label class="l">${label}</label><input class="field" data-sl="${i}" data-f="${f}" maxlength="${max}" value="${esc(s[f] || "")}" ${f === "enlace" ? 'placeholder="https://…  o  #catalogo"' : ""}></div>`).join("")}
+      </div>
+    </div>`).join("") : `<p class="hint">Todavía no hay slides. Tocá “Agregar slide”.</p>`;
+}
+$("#addSlide").addEventListener("click", () => {
+  if (slidesDraft.length >= 8) return toast("Máximo 8 slides");
+  slidesDraft.push({ imagen: "", titulo: "", subtitulo: "", boton: "", enlace: "" }); renderSlides();
+});
+document.addEventListener("input", (e) => {
+  const el = e.target.closest("[data-sl]"); if (!el) return;
+  slidesDraft[+el.dataset.sl][el.dataset.f] = el.value;
+  if (el.dataset.f === "imagen") {
+    const pv = el.closest(".slide-ed").querySelector(".pv"), u = directImg(el.value.trim());
+    pv.innerHTML = u ? imgTag(u) : "Sin imagen";
+  }
+});
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-sl-up],[data-sl-down],[data-sl-del]"); if (!b) return;
+  const i = +(b.dataset.slUp ?? b.dataset.slDown ?? b.dataset.slDel);
+  if (b.dataset.slDel !== undefined) slidesDraft.splice(i, 1);
+  else { const j = b.dataset.slUp !== undefined ? i - 1 : i + 1; [slidesDraft[i], slidesDraft[j]] = [slidesDraft[j], slidesDraft[i]]; }
+  renderSlides();
+});
+
 $("#cfgForm").addEventListener("submit", async (e) => {
   e.preventDefault(); const m = $("#cfgMsg"); m.className = "msg"; m.textContent = "";
   try {
-    const d = await api("/admin/config", "PUT", { whatsapp: $("#cWa").value, linkMercadoPago: $("#cMp").value, nombreTienda: $("#cName").value, eslogan: $("#cSlogan").value, banner: $("#cBanner").value });
+    const d = await api("/admin/config", "PUT", { whatsapp: $("#cWa").value, linkMercadoPago: $("#cMp").value, nombreTienda: $("#cName").value, eslogan: $("#cSlogan").value, banner: $("#cBanner").value, logo: $("#cLogo").value, slides: slidesDraft });
     data.config = d.config; fillConfig(); m.className = "msg ok"; m.textContent = "Cambios guardados ✓"; toast("Configuración guardada");
   } catch (err) { m.textContent = err.message; }
 });
