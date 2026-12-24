@@ -74,6 +74,11 @@ main{max-width:1200px;margin:auto;padding:24px 20px 80px}
 .card h3{font-size:24px}
 .card .sub{color:var(--muted);font-size:14px;margin-top:-8px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.lic{width:min(1160px,calc(100% - 40px));margin:16px auto 0;padding:12px 18px;border-radius:12px;font-weight:500;border:1px solid;display:flex;gap:10px;align-items:flex-start}
+.lic b{font-weight:700}
+.lic.aviso{background:#2d2508;border-color:#6b5514;color:#ffd27a}
+.lic.gracia{background:#3a1f0a;border-color:#7a4015;color:#ffb27a}
+.lic.bloqueada,.lic.suspendida{background:#3a1212;border-color:#7a2323;color:#ff9a9a}
 .logo-row{display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap}
 .logo-prev{height:64px;min-width:120px;padding:8px 14px;background:#0e0f11;border:1px dashed var(--line);border-radius:10px;display:grid;place-items:center}
 .logo-prev img{max-height:44px;max-width:180px;object-fit:contain}
@@ -152,6 +157,7 @@ main{max-width:1200px;margin:auto;padding:24px 20px 80px}
     <button class="btn" id="logout">Salir</button>
   </div></div>
 
+  <div class="lic hidden" id="licBanner" role="status"></div>
   <main>
     <!-- productos -->
     <section id="tab-productos">
@@ -331,7 +337,16 @@ async function start() {
   $("#loginView").classList.add("hidden"); $("#appView").classList.remove("hidden");
   renderAll();
 }
-function renderAll() { renderStats(); renderProducts(); renderOrders(); fillConfig(); }
+function renderAll() { renderStats(); renderProducts(); renderOrders(); fillConfig(); renderLic(); }
+function renderLic() {
+  const l = data.licencia, el = $("#licBanner");
+  const show = l && ["aviso", "gracia", "bloqueada", "suspendida"].includes(l.estado) && l.mensaje;
+  el.classList.toggle("hidden", !show);
+  if (!show) return;
+  el.className = "lic " + l.estado;
+  const icon = l.estado === "aviso" ? "🔔" : l.estado === "gracia" ? "⚠️" : "🔒";
+  el.innerHTML = `<span>${icon}</span><span>${esc(l.mensaje)}${l.cuotas && l.estado !== "bloqueada" && l.estado !== "suspendida" ? ` <b>(Cuotas pagadas: ${esc(l.cuotas)})</b>` : ""}</span>`;
+}
 
 /* ───── pestañas ───── */
 document.addEventListener("click", (e) => {

@@ -156,9 +156,55 @@ const checkPasswordRules = (pw) => {
   if (typeof pw !== "string" || pw.length < 8) bad("La contraseña debe tener al menos 8 caracteres");
 };
 
+/* ───────────── licencia (control de cuotas) ─────────────
+   Si están definidas las variables LICENSE_URL, LICENSE_ID y LICENSE_KEY, la tienda le pregunta
+   al panel de licencias si el cliente está al día. Sin esas variables la tienda funciona sin control.
+   Si el panel no responde (caída, sin internet) se usa el último estado conocido: nunca se bloquea
+   una tienda por un problema del panel. */
+
+let licMem = { at: 0, data: null };
+
+async function getLicencia(s) {
+  const url = process.env.LICENSE_URL;
+  const id = process.env.LICENSE_ID;
+  const key = process.env.LICENSE_KEY;
+  if (!url || !id || !key) return null;
+  const ttlSeg = Number(process.env.LICENSE_TTL_SECONDS);
+  const ttl = (ttlSeg >= 0 ? ttlSeg : 300) * 1000;
+  if (licMem.data && Date.now() - licMem.at < ttl) return licMem.data;
+
+  let data = null;
+  try {
+    const r = await fetch(`${url}${url.includes("?") ? "&" : "?"}id=${encodeURIComponent(id)}&key=${encodeURIComponent(key)}`, {
+      signal: AbortSignal.timeout(4000),
+      headers: { accept: "application/json" },
+    });
+    if (r.status === 403 || r.status === 404) {
+      data = { estado: "bloqueada", invalida: true, bloquearTienda: false, mensaje: "La licencia de esta tienda no es válida. Contactá a tu proveedor." };
+    } else if (r.ok) {
+      data = await r.json();
+    }
+  } catch {
+    /* sin conexión con el panel: se usa el último estado conocido */
+  }
+  if (data && data.estado) {
+    licMem = { at: Date.now(), data };
+    try { await s.setJSON("licencia", data); } catch { /* no es crítico */ }
+    return data;
+  }
+  const last = licMem.data || (await s.get("licencia", { type: "json" }).catch(() => null));
+  if (last) licMem = { at: Date.now() - ttl + 60000, data: last }; // reintenta en 1 minuto
+  return last || null;
+}
+
+const licBloquea = (l) => !!l && (l.estado === "bloqueada" || l.estado === "suspendida");
+const licMantenimiento = (l) => !!l && (l.estado === "suspendida" || (l.estado === "bloqueada" && l.bloquearTienda && !l.invalida));
+const licResumen = (l) =>
+  l ? { estado: l.estado, mensaje: l.mensaje || "", cuotas: l.cuotas || "", vence: l.vence || "", diasRestantes: l.diasRestantes ?? null } : null;
+
 /* ───────────── datos ───────────── */
 
-const ph = (bg, text) => `https://placehold.co/600x750/${bg}/ffffff/png?text=${encodeURIComponent(text).replace(/%20/g, "+")}`;
+const ph =(bg, text) => `https://placehold.co/600x750/${bg}/ffffff/png?text=${encodeURIComponent(text).replace(/%20/g, "+")}`;
 
 const SEED = () => [
   { nombre: "Calza Seamless Push-Up", precio: 28900, precioAnterior: 34900, categoria: "Calzas", descripcion: "Calza sin costuras de tiro alto con efecto modelador. Tela elástica de secado rápido, ideal para gym y running.", imagenes: [ph("1a1a1a", "Calza Seamless")], talles: ["S", "M", "L", "XL"], colores: ["Negro", "Gris", "Rosa"] },
@@ -269,6 +315,10 @@ export default async (req) => {
 
     /* ── público ── */
     if (parts[0] === "tienda" && method === "GET") {
+      if (licMantenimiento(await getLicencia(s))) {
+        const c = await getConfig(s);
+        return json({ mantenimiento: true, nombreTienda: c.nombreTienda, mensaje: "Estamos en mantenimiento. Volvemos pronto." });
+      }
       const [productos, cfg] = await Promise.all([getProductos(s), getConfig(s)]);
       const visibles = productos.filter((p) => p.activo !== false);
       return json({
@@ -287,6 +337,7 @@ export default async (req) => {
     }
 
     if (parts[0] === "pedido" && method === "POST") {
+      if (licMantenimiento(await getLicencia(s))) bad("La tienda está en mantenimiento. Volvé a intentar más tarde.", 503);
       const b = await readBody(req);
       const [productos, cfg] = await Promise.all([getProductos(s), getConfig(s)]);
       const metodo = b.metodo === "mercadopago" ? "mercadopago" : "whatsapp";
@@ -366,9 +417,13 @@ export default async (req) => {
       if (!(await checkToken(s, req))) bad("Sesión vencida", 401);
       const [recurso, id] = [parts[1], parts[2]];
 
+      // licencia: con la cuota vencida pasada la gracia, el panel queda en solo lectura
+      const lic = await getLicencia(s);
+      if (method !== "GET" && licBloquea(lic)) bad(lic.mensaje || "El panel está en modo solo lectura.", 402);
+
       if (recurso === "datos" && method === "GET") {
         const [productos, cfg, pedidos] = await Promise.all([getProductos(s), getConfig(s), getPedidos(s)]);
-        return json({ productos, config: cfg, pedidos, passwordEnEntorno: !!process.env.ADMIN_PASSWORD });
+        return json({ productos, config: cfg, pedidos, passwordEnEntorno: !!process.env.ADMIN_PASSWORD, licencia: licResumen(lic) });
       }
 
       if (recurso === "productos") {
